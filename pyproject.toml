@@ -1,0 +1,19 @@
+[project]
+name = "graphrag-benchmark"
+version = "0.1.0"
+description = "Question generation pipeline for GraphRAG benchmark datasets"
+readme = "SPEC.md"
+requires-python = ">=3.11"
+dependencies = [
+  "aiohttp>=3.11.0",
+  "neo4j>=5.24.0",
+  "pydantic-settings>=2.6.0",
+  "tenacity>=9.0.0",
+]
+
+[project.scripts]
+graphrag-benchmark = "graphrag_benchmark.presentation.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
