@@ -39,7 +39,7 @@ class OpenAICompatibleLLMService(ILLMService):
             "Return strict JSON with keys: question, answer.\n\n"
             "Question requirements:\n"
             "1) Write a natural business question that a human analyst would ask.\n"
-            "2) The question must be self-contained and mention the anchor entity by name.\n"
+            "2) The question must be self-contained. If context includes an anchor entity, mention it by name.\n"
             "3) Ask about real-world facts: companies, people, sectors, products, news, counts.\n"
             "4) Do NOT ask about graph internals: node labels, relationship types, paths, "
             "entity types, target nodes, or schema metadata.\n"

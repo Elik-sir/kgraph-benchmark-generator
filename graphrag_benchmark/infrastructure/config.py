@@ -37,6 +37,10 @@ class Settings(BaseSettings):
         default=True,
         alias="LLM_CYPHER_REPLACE_PROPERTY_TEMPLATES",
     )
+    generation_mode: str = Field(default="hybrid", alias="GENERATION_MODE")
+    ontology_enabled: bool = Field(default=True, alias="ONTOLOGY_ENABLED")
+    ontology_max_hops: int = Field(default=3, alias="ONTOLOGY_MAX_HOPS")
+    ontology_patterns_per_hop: int = Field(default=25, alias="ONTOLOGY_PATTERNS_PER_HOP")
     generation_targets: str = Field(default="", alias="GENERATION_TARGETS")
     question_similarity_threshold: float = Field(default=0.82, alias="QUESTION_SIMILARITY_THRESHOLD")
 
@@ -69,3 +73,11 @@ class Settings(BaseSettings):
                 )
             targets[type_name] = count
         return targets
+
+    def normalized_generation_mode(self) -> str:
+        mode = self.generation_mode.strip().lower()
+        if mode not in {"entity", "ontology", "hybrid"}:
+            raise ValueError(
+                "GENERATION_MODE must be one of: entity, ontology, hybrid"
+            )
+        return mode

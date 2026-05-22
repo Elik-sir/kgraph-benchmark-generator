@@ -7,7 +7,7 @@ from typing import Any
 from neo4j import AsyncGraphDatabase
 from neo4j.graph import Node as Neo4jNode
 
-from graphrag_benchmark.domain.entities import Node, Path, SubgraphContext, SubgraphNode
+from graphrag_benchmark.domain.entities import Node, OntologyPattern, Path, SubgraphContext, SubgraphNode
 from graphrag_benchmark.domain.interfaces import INeo4jRepository
 
 
@@ -197,6 +197,38 @@ class Neo4jRepository(INeo4jRepository):
             nodes=nodes,
             relations=[str(rel) for rel in record["rel_types"]],
         )
+
+    async def get_ontology_patterns(self, max_hops: int, limit_per_hop: int) -> list[OntologyPattern]:
+        if max_hops < 1 or limit_per_hop < 1:
+            return []
+        patterns: dict[tuple[tuple[str, ...], tuple[str, ...]], OntologyPattern] = {}
+        async with self._driver.session(database=self._database) as session:
+            for hops in range(1, max_hops + 1):
+                query = (
+                    f"MATCH p=(a)-[*{hops}]->(b) "
+                    "WITH [n IN nodes(p) | coalesce(head(labels(n)), 'Node')] AS node_labels, "
+                    "[r IN relationships(p) | type(r)] AS rel_types, count(*) AS frequency "
+                    "RETURN node_labels, rel_types, frequency "
+                    "ORDER BY frequency DESC "
+                    "LIMIT $limit"
+                )
+                result = await session.run(query, limit=limit_per_hop)
+                records = await result.data()
+                for record in records:
+                    rel_types = [str(rel) for rel in record.get("rel_types", [])]
+                    node_labels = [str(label) for label in record.get("node_labels", [])]
+                    if not rel_types or len(node_labels) != len(rel_types) + 1:
+                        continue
+                    key = (tuple(node_labels), tuple(rel_types))
+                    frequency = int(record.get("frequency") or 0)
+                    existing = patterns.get(key)
+                    if existing is None or frequency > existing.frequency:
+                        patterns[key] = OntologyPattern(
+                            nodes=node_labels,
+                            relations=rel_types,
+                            frequency=frequency,
+                        )
+        return sorted(patterns.values(), key=lambda pattern: pattern.frequency, reverse=True)
 
     async def validate_cypher(
         self,

@@ -8,6 +8,7 @@ from graphrag_benchmark.application.anchor_sampler import AnchorSampler
 from graphrag_benchmark.application.benchmark_orchestrator import BenchmarkOrchestrator
 from graphrag_benchmark.application.llm_query_processor import LLMQueryProcessor
 from graphrag_benchmark.application.nl_translator import NLTranslator
+from graphrag_benchmark.application.ontology_query_builder import OntologyQueryBuilder
 from graphrag_benchmark.application.path_extractor import PathExtractor
 from graphrag_benchmark.application.query_builder import QueryBuilder
 from graphrag_benchmark.application.query_deduplicator import QueryDeduplicator
@@ -26,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 async def run_pipeline() -> None:
     settings = Settings()
+    generation_mode = settings.normalized_generation_mode()
+    entity_enabled = generation_mode in {"entity", "hybrid"}
+    ontology_enabled = settings.ontology_enabled and generation_mode in {"ontology", "hybrid"}
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     generation_targets = settings.parse_generation_targets()
     query_deduplicator = QueryDeduplicator.load_existing(
@@ -54,6 +58,14 @@ async def run_pipeline() -> None:
         site_url=settings.llm_site_url,
     )
     schema_labels, schema_relations = await repository.get_schema()
+    ontology_query_builder = None
+    ontology_patterns = []
+    if ontology_enabled:
+        ontology_patterns = await repository.get_ontology_patterns(
+            max_hops=settings.ontology_max_hops,
+            limit_per_hop=settings.ontology_patterns_per_hop,
+        )
+        ontology_query_builder = OntologyQueryBuilder()
     llm_query_processor = None
     if settings.llm_cypher_enabled and not settings.skip_llm:
         llm_query_processor = LLMQueryProcessor(
@@ -98,6 +110,9 @@ async def run_pipeline() -> None:
         llm_query_processor=llm_query_processor,
         llm_cypher_replace_path_templates=settings.llm_cypher_replace_path_templates,
         llm_cypher_replace_property_templates=settings.llm_cypher_replace_property_templates,
+        ontology_query_builder=ontology_query_builder,
+        ontology_patterns=ontology_patterns,
+        entity_enabled=entity_enabled,
     )
 
     try:

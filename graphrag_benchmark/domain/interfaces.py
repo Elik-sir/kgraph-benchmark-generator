@@ -3,7 +3,15 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any
 
-from graphrag_benchmark.domain.entities import CypherQuery, GeneratedQueryDraft, Node, Path, QAItem, SubgraphContext
+from graphrag_benchmark.domain.entities import (
+    CypherQuery,
+    GeneratedQueryDraft,
+    Node,
+    OntologyPattern,
+    Path,
+    QAItem,
+    SubgraphContext,
+)
 
 
 class INeo4jRepository(ABC):
@@ -32,6 +40,10 @@ class INeo4jRepository(ABC):
         anchor_value: str,
         relations: list[str],
     ) -> SubgraphContext | None:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def get_ontology_patterns(self, max_hops: int, limit_per_hop: int) -> list[OntologyPattern]:
         raise NotImplementedError
 
     @abstractmethod

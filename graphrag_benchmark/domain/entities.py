@@ -65,6 +65,23 @@ class Path:
 
 
 @dataclass(slots=True)
+class OntologyPattern:
+    nodes: list[str]
+    relations: list[str]
+    frequency: int = 0
+
+    def to_context(self) -> str:
+        if not self.relations or not self.nodes:
+            return "Ontology pattern: unknown"
+        parts = [self.nodes[0]]
+        for index, relation in enumerate(self.relations):
+            parts.append(f"-[{relation}]->")
+            if index + 1 < len(self.nodes):
+                parts.append(self.nodes[index + 1])
+        return "Ontology pattern: " + " ".join(parts)
+
+
+@dataclass(slots=True)
 class CypherQuery:
     query: str
     query_type: str
