@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from graphrag_benchmark.application.anchor_sampler import AnchorSampler
+from graphrag_benchmark.application.llm_query_processor import LLMQueryProcessor
 from graphrag_benchmark.application.nl_translator import NLTranslator
 from graphrag_benchmark.application.path_extractor import PathExtractor
 from graphrag_benchmark.application.query_builder import QueryBuilder
@@ -34,6 +35,15 @@ class GenerationQuota:
             return False
         async with self._lock:
             return all(self._produced.get(key, 0) >= value for key, value in self._targets.items())
+
+    async def is_type_complete(self, query_type: str) -> bool:
+        if not self.enabled:
+            return False
+        async with self._lock:
+            target = self._targets.get(query_type)
+            if target is None:
+                return True
+            return self._produced.get(query_type, 0) >= target
 
     async def try_reserve(self, query_type: str) -> bool:
         if not self.enabled:
@@ -77,6 +87,9 @@ class BenchmarkOrchestrator:
         query_deduplicator: QueryDeduplicator | None = None,
         cypher_storage: JsonlCypherStorage | None = None,
         skip_llm: bool = False,
+        llm_query_processor: LLMQueryProcessor | None = None,
+        llm_cypher_replace_path_templates: bool = True,
+        llm_cypher_replace_property_templates: bool = True,
     ) -> None:
         self._anchor_sampler = anchor_sampler
         self._path_extractor = path_extractor
@@ -88,8 +101,17 @@ class BenchmarkOrchestrator:
         self._deduplicator = query_deduplicator or QueryDeduplicator()
         self._cypher_storage = cypher_storage
         self._skip_llm = skip_llm
+        self._llm_query_processor = llm_query_processor
+        self._llm_cypher_replace_path_templates = llm_cypher_replace_path_templates
+        self._llm_cypher_replace_property_templates = llm_cypher_replace_property_templates
 
     async def run(self) -> list[QAItem]:
+        if self._llm_query_processor is not None:
+            self._llm_query_processor.bind_quota(
+                try_reserve=self._quota.try_reserve,
+                release=self._quota.release,
+                is_type_complete=self._quota.is_type_complete,
+            )
         anchors = await self._anchor_sampler.sample()
         if not anchors:
             logger.warning("No anchors found. Nothing to process.")
@@ -132,12 +154,34 @@ class BenchmarkOrchestrator:
 
             qa_items: list[QAItem] = []
             translation_tasks: list[asyncio.Task[QAItem | None]] = []
-            await self._process_queries(property_queries, translation_tasks)
+
+            use_llm_properties = (
+                self._llm_query_processor is not None
+                and not self._skip_llm
+                and self._llm_cypher_replace_property_templates
+            )
+            if use_llm_properties:
+                qa_items.extend(await self._llm_query_processor.process_anchor(anchor))
+            else:
+                await self._process_queries(property_queries, translation_tasks)
+                if self._llm_query_processor is not None and not self._skip_llm:
+                    qa_items.extend(await self._llm_query_processor.process_anchor(anchor))
+
             for path in paths:
                 if await self._quota.is_complete():
                     break
-                queries = self._query_builder.build(path)
-                await self._process_queries(queries, translation_tasks)
+                use_llm_paths = (
+                    self._llm_query_processor is not None
+                    and not self._skip_llm
+                    and self._llm_cypher_replace_path_templates
+                )
+                if use_llm_paths:
+                    qa_items.extend(await self._llm_query_processor.process_path(path))
+                else:
+                    queries = self._query_builder.build(path)
+                    await self._process_queries(queries, translation_tasks)
+                    if self._llm_query_processor is not None and not self._skip_llm:
+                        qa_items.extend(await self._llm_query_processor.process_path(path))
 
             if translation_tasks:
                 translated = await asyncio.gather(*translation_tasks, return_exceptions=True)

@@ -1,47 +1,17 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 import aiohttp
 from tenacity import retry, stop_after_attempt, wait_exponential
 
+from graphrag_benchmark.application.question_validator import QuestionValidator
 from graphrag_benchmark.domain.entities import CypherQuery, QAItem
 from graphrag_benchmark.domain.interfaces import ILLMService
 
 
 class OpenAICompatibleLLMService(ILLMService):
-    _NON_SELF_CONTAINED_PATTERNS = (
-        "this person",
-        "this company",
-        "this entity",
-        "anchor person",
-        "anchor company",
-        "anchor entity",
-        "specified person",
-        "specified company",
-    )
-    _TECHNICAL_QUESTION_PATTERNS = (
-        "node label",
-        "node labels",
-        "relationship type",
-        "relationship types",
-        "target node",
-        "entity type",
-        "in the graph",
-        "graph path",
-        "path originating",
-        "category of entities",
-        "graph structure",
-        "what ids",
-        "what are the ids",
-    )
-    _TECHNICAL_QUESTION_REGEX = re.compile(
-        r"via the [A-Z][A-Z0-9_]* relationship|connected to .+ via the [A-Z][A-Z0-9_]*",
-        re.IGNORECASE,
-    )
-
     def __init__(
         self,
         base_url: str,
@@ -96,7 +66,6 @@ class OpenAICompatibleLLMService(ILLMService):
         }
         if self._max_tokens is not None:
             payload["max_tokens"] = self._max_tokens
-        # OpenRouter supports OpenAI-compatible format and these headers are recommended.
         if "openrouter.ai" in self._base_url:
             payload["response_format"] = {"type": "json_object"}
 
@@ -117,7 +86,7 @@ class OpenAICompatibleLLMService(ILLMService):
         content = body["choices"][0]["message"]["content"]
         parsed = self._parse_llm_json(content)
         question = str(parsed.get("question", "")).strip()
-        self._ensure_natural_question(question)
+        QuestionValidator.validate(question)
         return QAItem(
             question=question,
             cypher=query.query,
@@ -134,14 +103,3 @@ class OpenAICompatibleLLMService(ILLMService):
             if start == -1 or end == -1 or end <= start:
                 raise
             return json.loads(content[start : end + 1])
-
-    def _ensure_natural_question(self, question: str) -> None:
-        lowered = question.lower()
-        for pattern in self._NON_SELF_CONTAINED_PATTERNS:
-            if pattern in lowered:
-                raise ValueError(f"Non-self-contained question generated: '{question}'")
-        for pattern in self._TECHNICAL_QUESTION_PATTERNS:
-            if pattern in lowered:
-                raise ValueError(f"Technical graph question generated: '{question}'")
-        if self._TECHNICAL_QUESTION_REGEX.search(question):
-            raise ValueError(f"Technical graph question generated: '{question}'")

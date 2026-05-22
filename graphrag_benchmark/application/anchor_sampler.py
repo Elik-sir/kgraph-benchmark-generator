@@ -21,7 +21,7 @@ class AnchorSampler:
             return []
 
         logger.info(
-            "Sampling connectivity-rich anchors for %s labels (top %s per label)",
+            "Sampling diversity-rich anchors for %s labels (top %s per label)",
             len(labels),
             self._anchors_per_label,
         )
@@ -30,6 +30,26 @@ class AnchorSampler:
             for label in labels
         ]
         grouped_anchors = await asyncio.gather(*tasks)
-        anchors = [anchor for group in grouped_anchors for anchor in group]
-        logger.info("Collected %s anchor nodes", len(anchors))
+        anchors = self._dedupe_anchors(
+            [anchor for group in grouped_anchors for anchor in group]
+        )
+        logger.info("Collected %s unique anchor nodes", len(anchors))
         return anchors
+
+    @staticmethod
+    def _anchor_rank(anchor: Node) -> tuple[int, float, int]:
+        return (
+            anchor.anchor_rel_type_count,
+            anchor.anchor_diversity_ratio,
+            anchor.anchor_degree,
+        )
+
+    @classmethod
+    def _dedupe_anchors(cls, anchors: list[Node]) -> list[Node]:
+        best_by_key: dict[tuple[str, str], Node] = {}
+        for anchor in anchors:
+            key = (anchor.lookup_field, anchor.id)
+            existing = best_by_key.get(key)
+            if existing is None or cls._anchor_rank(anchor) > cls._anchor_rank(existing):
+                best_by_key[key] = anchor
+        return sorted(best_by_key.values(), key=cls._anchor_rank, reverse=True)

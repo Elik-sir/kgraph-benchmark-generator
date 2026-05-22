@@ -1,17 +1,22 @@
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from neo4j import AsyncGraphDatabase
 from neo4j.graph import Node as Neo4jNode
 
-from graphrag_benchmark.domain.entities import Node, Path
+from graphrag_benchmark.domain.entities import Node, Path, SubgraphContext, SubgraphNode
 from graphrag_benchmark.domain.interfaces import INeo4jRepository
+
+
+logger = logging.getLogger(__name__)
 
 
 class Neo4jRepository(INeo4jRepository):
     _ANCHOR_FIELD_PRIORITY = ("id", "name", "title", "ticker", "symbol")
+    _SUBGRAPH_PROPERTY_KEYS = ("name", "title", "id", "ticker", "headquarters", "symbol")
     _SAFE_PROPERTY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
     def __init__(self, uri: str, user: str, password: str, database: str) -> None:
@@ -50,10 +55,16 @@ class Neo4jRepository(INeo4jRepository):
             f"MATCH (n:`{label}`) "
             "WHERE any(k IN ['id', 'name', 'title', 'ticker', 'symbol'] WHERE n[k] IS NOT NULL) "
             "OPTIONAL MATCH (n)-[r]-() "
-            "WITH n, count(r) AS degree, count(DISTINCT type(r)) AS rel_type_count "
-            "ORDER BY rel_type_count DESC, degree DESC "
+            "WITH n, type(r) AS rel_type "
+            "WITH n, "
+            "count(rel_type) AS degree, "
+            "count(DISTINCT rel_type) AS rel_type_count "
+            "WITH n, degree, rel_type_count, "
+            "CASE WHEN degree = 0 THEN 0.0 "
+            "ELSE toFloat(rel_type_count) / degree END AS diversity_ratio "
+            "ORDER BY rel_type_count DESC, diversity_ratio DESC, degree DESC "
             "LIMIT $limit "
-            "RETURN n, labels(n) AS node_labels, rel_type_count, degree"
+            "RETURN n, labels(n) AS node_labels, rel_type_count, degree, diversity_ratio"
         )
         async with self._driver.session(database=self._database) as session:
             result = await session.run(query, limit=limit)
@@ -77,6 +88,9 @@ class Neo4jRepository(INeo4jRepository):
                     labels=labels,
                     lookup_field=lookup_field,
                     properties=node_properties,
+                    anchor_rel_type_count=int(record.get("rel_type_count") or 0),
+                    anchor_diversity_ratio=float(record.get("diversity_ratio") or 0.0),
+                    anchor_degree=int(record.get("degree") or 0),
                 )
             )
         return anchors
@@ -117,6 +131,72 @@ class Neo4jRepository(INeo4jRepository):
                 )
             )
         return paths
+
+    async def extract_subgraph(
+        self,
+        anchor_field: str,
+        anchor_value: str,
+        relations: list[str],
+    ) -> SubgraphContext | None:
+        if not relations:
+            return None
+        self._validate_property_name(anchor_field)
+        hop_count = len(relations)
+        query = (
+            f"MATCH (a) WHERE toString(a.{anchor_field}) = $anchor_value "
+            f"MATCH p=(a)-[*{hop_count}]->(b) "
+            "WHERE [rel IN relationships(p) | type(rel)] = $relations "
+            "WITH p, coalesce(toString(a.name), toString(a.title), toString(a.id)) AS anchor_name "
+            "LIMIT 1 "
+            "RETURN anchor_name, "
+            "[n IN nodes(p) | {"
+            "labels: labels(n), "
+            "name: coalesce(n.name, n.title, toString(n.id)), "
+            "properties: properties(n)"
+            "}] AS raw_nodes, "
+            "[rel IN relationships(p) | type(rel)] AS rel_types"
+        )
+        try:
+            async with self._driver.session(database=self._database) as session:
+                result = await session.run(
+                    query,
+                    anchor_value=anchor_value,
+                    relations=relations,
+                )
+                record = await result.single()
+        except Exception as error:
+            logger.warning(
+                "Failed to extract subgraph for anchor %s=%s relations=%s: %s",
+                anchor_field,
+                anchor_value,
+                relations,
+                error,
+            )
+            return None
+        if record is None:
+            return None
+
+        nodes: list[SubgraphNode] = []
+        for raw_node in record["raw_nodes"]:
+            properties = {
+                key: raw_node["properties"].get(key)
+                for key in self._SUBGRAPH_PROPERTY_KEYS
+                if raw_node["properties"].get(key) is not None
+            }
+            nodes.append(
+                SubgraphNode(
+                    labels=[str(label) for label in raw_node["labels"]],
+                    name=str(raw_node["name"]),
+                    properties=properties,
+                )
+            )
+        return SubgraphContext(
+            anchor_name=str(record["anchor_name"]),
+            anchor_field=anchor_field,
+            anchor_value=anchor_value,
+            nodes=nodes,
+            relations=[str(rel) for rel in record["rel_types"]],
+        )
 
     async def validate_cypher(
         self,

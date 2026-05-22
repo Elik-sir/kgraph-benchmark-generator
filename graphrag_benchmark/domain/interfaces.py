@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any
 
-from graphrag_benchmark.domain.entities import CypherQuery, Node, Path, QAItem
+from graphrag_benchmark.domain.entities import CypherQuery, GeneratedQueryDraft, Node, Path, QAItem, SubgraphContext
 
 
 class INeo4jRepository(ABC):
@@ -26,6 +26,15 @@ class INeo4jRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    async def extract_subgraph(
+        self,
+        anchor_field: str,
+        anchor_value: str,
+        relations: list[str],
+    ) -> SubgraphContext | None:
+        raise NotImplementedError
+
+    @abstractmethod
     async def validate_cypher(self, query: str, parameters: dict[str, Any] | None = None) -> Any | None:
         raise NotImplementedError
 
@@ -37,6 +46,19 @@ class INeo4jRepository(ABC):
 class ILLMService(ABC):
     @abstractmethod
     async def translate(self, query: CypherQuery, db_result: Any) -> QAItem:
+        raise NotImplementedError
+
+
+class ILLMQueryGenerator(ABC):
+    @abstractmethod
+    async def generate(
+        self,
+        subgraph: SubgraphContext,
+        query_type: str,
+        schema_labels: list[str],
+        schema_relations: list[str],
+        feedback: str | None = None,
+    ) -> GeneratedQueryDraft:
         raise NotImplementedError
 
 

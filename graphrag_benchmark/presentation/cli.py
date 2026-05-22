@@ -6,6 +6,7 @@ import logging
 
 from graphrag_benchmark.application.anchor_sampler import AnchorSampler
 from graphrag_benchmark.application.benchmark_orchestrator import BenchmarkOrchestrator
+from graphrag_benchmark.application.llm_query_processor import LLMQueryProcessor
 from graphrag_benchmark.application.nl_translator import NLTranslator
 from graphrag_benchmark.application.path_extractor import PathExtractor
 from graphrag_benchmark.application.query_builder import QueryBuilder
@@ -15,6 +16,7 @@ from graphrag_benchmark.application.validator import CypherValidator
 from graphrag_benchmark.infrastructure.config import Settings
 from graphrag_benchmark.infrastructure.cypher_storage_adapter import JsonlCypherStorage
 from graphrag_benchmark.infrastructure.llm_adapter import OpenAICompatibleLLMService
+from graphrag_benchmark.infrastructure.llm_query_generator import OpenAICompatibleLLMQueryGenerator
 from graphrag_benchmark.infrastructure.neo4j_adapter import Neo4jRepository
 from graphrag_benchmark.infrastructure.storage_adapter import JsonlDatasetStorage
 
@@ -51,6 +53,28 @@ async def run_pipeline() -> None:
         app_name=settings.llm_app_name,
         site_url=settings.llm_site_url,
     )
+    schema_labels, schema_relations = await repository.get_schema()
+    llm_query_processor = None
+    if settings.llm_cypher_enabled and not settings.skip_llm:
+        llm_query_processor = LLMQueryProcessor(
+            repository=repository,
+            llm_query_generator=OpenAICompatibleLLMQueryGenerator(
+                base_url=settings.llm_base_url,
+                api_key=settings.llm_api_key,
+                model_name=settings.llm_model_name,
+                temperature=settings.llm_temperature,
+                max_tokens=settings.llm_max_tokens,
+                app_name=settings.llm_app_name,
+                site_url=settings.llm_site_url,
+            ),
+            query_deduplicator=query_deduplicator,
+            question_deduplicator=question_deduplicator,
+            dataset_storage=storage,
+            cypher_storage=cypher_storage,
+            schema_labels=schema_labels,
+            schema_relations=schema_relations,
+            max_retries=settings.llm_cypher_max_retries,
+        )
 
     orchestrator = BenchmarkOrchestrator(
         anchor_sampler=AnchorSampler(repository, settings.anchors_per_label),
@@ -71,6 +95,9 @@ async def run_pipeline() -> None:
         query_deduplicator=query_deduplicator,
         cypher_storage=cypher_storage,
         skip_llm=settings.skip_llm,
+        llm_query_processor=llm_query_processor,
+        llm_cypher_replace_path_templates=settings.llm_cypher_replace_path_templates,
+        llm_cypher_replace_property_templates=settings.llm_cypher_replace_property_templates,
     )
 
     try:

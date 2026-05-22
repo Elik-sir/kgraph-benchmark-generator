@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     dataset_output_path: str = Field(default="output_dataset.jsonl", alias="DATASET_OUTPUT_PATH")
     cypher_output_path: str = Field(default="cypher_queries.jsonl", alias="CYPHER_OUTPUT_PATH")
     skip_llm: bool = Field(default=False, alias="SKIP_LLM")
+    llm_cypher_enabled: bool = Field(default=True, alias="LLM_CYPHER_ENABLED")
+    llm_cypher_max_retries: int = Field(default=3, alias="LLM_CYPHER_MAX_RETRIES")
+    llm_cypher_replace_path_templates: bool = Field(
+        default=True,
+        alias="LLM_CYPHER_REPLACE_PATH_TEMPLATES",
+    )
+    llm_cypher_replace_property_templates: bool = Field(
+        default=True,
+        alias="LLM_CYPHER_REPLACE_PROPERTY_TEMPLATES",
+    )
     generation_targets: str = Field(default="", alias="GENERATION_TARGETS")
     question_similarity_threshold: float = Field(default=0.82, alias="QUESTION_SIMILARITY_THRESHOLD")
 
