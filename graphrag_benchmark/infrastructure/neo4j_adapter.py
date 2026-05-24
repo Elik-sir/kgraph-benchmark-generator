@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 class Neo4jRepository(INeo4jRepository):
     _ANCHOR_FIELD_PRIORITY = ("id", "name", "title", "ticker", "symbol")
     _SUBGRAPH_PROPERTY_KEYS = ("name", "title", "id", "ticker", "headquarters", "symbol")
+    _ONTOLOGY_EXCLUDED_LABELS = frozenset({"Searchable"})
     _SAFE_PROPERTY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
     def __init__(self, uri: str, user: str, password: str, database: str) -> None:
@@ -112,7 +113,7 @@ class Neo4jRepository(INeo4jRepository):
             "ORDER BY hop_count DESC "
             "LIMIT 15 "
             "RETURN coalesce(toString(a.name), toString(a.title), toString(a.id)) AS anchor_name, "
-            "[n IN nodes(p) | coalesce(head(labels(n)), 'Node')] AS node_labels, "
+            "[n IN nodes(p) | coalesce(head([lbl IN labels(n) WHERE lbl <> 'Searchable']), 'Node')] AS node_labels, "
             "rel_types"
         )
         async with self._driver.session(database=self._database) as session:
@@ -183,9 +184,14 @@ class Neo4jRepository(INeo4jRepository):
                 for key in self._SUBGRAPH_PROPERTY_KEYS
                 if raw_node["properties"].get(key) is not None
             }
+            cleaned_labels = [
+                str(label)
+                for label in raw_node["labels"]
+                if str(label) not in self._ONTOLOGY_EXCLUDED_LABELS
+            ]
             nodes.append(
                 SubgraphNode(
-                    labels=[str(label) for label in raw_node["labels"]],
+                    labels=cleaned_labels or ["Node"],
                     name=str(raw_node["name"]),
                     properties=properties,
                 )
@@ -206,7 +212,7 @@ class Neo4jRepository(INeo4jRepository):
             for hops in range(1, max_hops + 1):
                 query = (
                     f"MATCH p=(a)-[*{hops}]->(b) "
-                    "WITH [n IN nodes(p) | coalesce(head(labels(n)), 'Node')] AS node_labels, "
+                    "WITH [n IN nodes(p) | coalesce(head([lbl IN labels(n) WHERE lbl <> 'Searchable']), 'Node')] AS node_labels, "
                     "[r IN relationships(p) | type(r)] AS rel_types, count(*) AS frequency "
                     "RETURN node_labels, rel_types, frequency "
                     "ORDER BY frequency DESC "
