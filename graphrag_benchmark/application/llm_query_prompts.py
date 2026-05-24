@@ -24,7 +24,11 @@ _COMMON_QUESTION_RULES = (
     "1) Natural business question, self-contained, mentions the anchor entity by name.\n"
     "2) Do NOT mention graph internals, node labels, relationship types, or Cypher.\n"
     "3) Do NOT use phrases like 'this company' or 'anchor entity'.\n"
-    "4) Prefer interesting business facts over trivial geography-only questions."
+    "4) Do NOT use ambiguous references such as 'listed professionals', 'specified individuals', "
+    "'referenced entities', 'provided dataset', or 'mentioned above'.\n"
+    "5) The scope must be explicit in the question itself (for example, "
+    "'companies mentioned in recent business news').\n"
+    "6) Prefer interesting business facts over trivial geography-only questions."
 )
 
 _TYPE_INSTRUCTIONS: dict[str, str] = {

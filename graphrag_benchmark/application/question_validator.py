@@ -33,6 +33,35 @@ class QuestionValidator:
         r"via the [A-Z][A-Z0-9_]* relationship|connected to .+ via the [A-Z][A-Z0-9_]*",
         re.IGNORECASE,
     )
+    _AMBIGUOUS_REFERENCE_PATTERNS = (
+        "listed professionals",
+        "listed individuals",
+        "listed companies",
+        "specified individuals",
+        "specified professionals",
+        "specified entities",
+        "referenced individuals",
+        "referenced entities",
+        "aforementioned",
+        "mentioned above",
+        "provided dataset",
+        "analyzed companies",
+        "five listed professionals",
+        "these professionals",
+        "those professionals",
+        "these individuals",
+        "those individuals",
+        "these companies",
+        "those companies",
+        "the listed",
+        "the specified",
+        "the referenced",
+    )
+    _AMBIGUOUS_REFERENCE_REGEX = re.compile(
+        r"\b(listed|specified|referenced|aforementioned)\s+"
+        r"(professionals?|individuals?|entities?|companies|funds|organizations?)\b",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def validate(cls, question: str) -> None:
@@ -45,3 +74,8 @@ class QuestionValidator:
                 raise ValueError(f"Technical graph question generated: '{question}'")
         if cls._TECHNICAL_QUESTION_REGEX.search(question):
             raise ValueError(f"Technical graph question generated: '{question}'")
+        for pattern in cls._AMBIGUOUS_REFERENCE_PATTERNS:
+            if pattern in lowered:
+                raise ValueError(f"Ambiguous question generated: '{question}'")
+        if cls._AMBIGUOUS_REFERENCE_REGEX.search(question):
+            raise ValueError(f"Ambiguous question generated: '{question}'")
